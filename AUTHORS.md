@@ -16,7 +16,7 @@ Original concepts, among others:
 
 ## Engineering
 
-Built under the direction and architecture of Humberto Gil Valera, with Claude (Anthropic) and Antigravity (Google DeepMind) as pair programming and systems orchestration engines.
+Built under the direction and architecture of Humberto Gil Valera, with Claude (Anthropic), Antigravity (Google DeepMind), and Mistral (Mistral AI) as pair programming and systems orchestration engines.
 
 ## Third parties
 
