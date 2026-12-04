@@ -350,15 +350,23 @@ function boot() {
         state.tippTimerInterval = setInterval(() => {
             state.tippTimeRemaining--;
             elements.tippTimerText.textContent = formatTime(state.tippTimeRemaining);
-            
+
             if (state.tippTimeRemaining <= 0) {
                 clearInterval(state.tippTimerInterval);
                 state.tippTimerInterval = null;
+                state.tippTimeRemaining = 300;
+                // Let the person actually see 00:00 before the display goes back to 05:00
                 elements.tippTimerText.textContent = "00:00";
-                
+
                 // Play a gentle offline audio beep or visual flash
                 showToast(t("tipp.timer_done"));
-                resetTippTimer();
+                setTimeout(() => {
+                    // A restart within this window owns the display: don't fight it
+                    if (state.tippTimerInterval) return;
+                    elements.tippTimerText.textContent = formatTime(state.tippTimeRemaining);
+                    elements.btnTippStart.classList.remove("hidden");
+                    elements.btnTippReset.classList.add("hidden");
+                }, 1500);
             }
         }, 1000);
     }

@@ -139,6 +139,8 @@ export function stopNeuroSession(): void {
     try { logs = JSON.parse(localStorage.getItem(LOG_KEY) || '[]'); }
     catch { logs = []; }
     logs.push({ date: new Date().toISOString(), seconds: durationS, avgCalm });
+    // Cap the log so years of sessions can never fill localStorage
+    if (logs.length > 500) logs = logs.slice(-500);
     try { localStorage.setItem(LOG_KEY, JSON.stringify(logs)); } catch { /* storage full — session still happened */ }
     if (status) status.textContent = `${t('neuro.saved')} · ${t('neuro.calm')} ${avgCalm}%`;
     if (value) value.textContent = `${avgCalm}%`;
