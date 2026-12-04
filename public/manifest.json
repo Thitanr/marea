@@ -11,6 +11,14 @@
   "theme_color": "#4db896",
   "orientation": "portrait",
   "prefer_related_applications": false,
+  "shortcuts": [
+    {
+      "name": "El Ancla",
+      "short_name": "Ancla",
+      "url": "/?tab=ancla",
+      "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
   "icons": [
     {
       "src": "icon-192.png",

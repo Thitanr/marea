@@ -77,6 +77,28 @@ describe('GestureDetector (long blink)', () => {
     expect(d.update(frame(0, { present: false, jawOpen: 0.9 }))).toBe(false);
     expect(d.update(frame(600, { present: false, jawOpen: 0.9 }))).toBe(false);
   });
+
+  it('re-arms by time when the resting signal never drops below OFF', () => {
+    // A user whose face rests at 0.45 (above OFF 0.35, below ON 0.55) would
+    // otherwise be trapped: one fire, then disarmed forever.
+    const d = new GestureDetector('blink');
+    d.update(frame(0, { blink: 0.9 }));
+    expect(d.update(frame(500, { blink: 0.9 }))).toBe(true);
+    let t = 600;
+    for (; t <= 3000; t += 100) d.update(frame(t, { blink: 0.45 }));
+    // past the fallback window and the signal is below ON: re-armed
+    d.update(frame(3100, { blink: 0.9 }));
+    expect(d.update(frame(3600, { blink: 0.9 }))).toBe(true);
+  });
+
+  it('never double-fires while the gesture is still held above ON', () => {
+    const d = new GestureDetector('blink');
+    d.update(frame(0, { blink: 0.9 }));
+    expect(d.update(frame(500, { blink: 0.9 }))).toBe(true);
+    for (let t = 600; t <= 4000; t += 100) {
+      expect(d.update(frame(t, { blink: 0.9 }))).toBe(false);
+    }
+  });
 });
 
 describe('TensionMeter', () => {

@@ -72,6 +72,13 @@ const GESTURES: Record<FaceGesture, GestureConf> = {
   brows: { on: 0.40, off: 0.22, holdMs: 400, get: f => f.browUp },
 };
 
+/** After a fire the detector disarms until the signal drops below OFF. A user
+ *  whose resting signal settles between OFF and ON (e.g. permanently raised
+ *  brows) never crosses OFF again, so without this time-based fallback the
+ *  gesture would fire once and then never work again. Re-arming only happens
+ *  below ON: a gesture still being held can never double-fire. */
+const REARM_FALLBACK_MS = 2500;
+
 export class GestureDetector {
   private conf: GestureConf;
   private holdMult: number;
@@ -92,6 +99,9 @@ export class GestureDetector {
     const v = this.conf.get(f);
 
     if (v < this.conf.off) { this.armed = true; this.aboveSince = null; return false; }
+    if (!this.armed && v < this.conf.on && f.t - this.firedAt >= REARM_FALLBACK_MS) {
+      this.armed = true;
+    }
     if (!this.armed || v < this.conf.on) {
       if (v < this.conf.on) this.aboveSince = null;
       return false;

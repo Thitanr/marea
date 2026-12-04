@@ -1,0 +1,5 @@
+Contact: mailto:humbertogilv@gmail.com
+Expires: 2027-06-30T00:00:00.000Z
+Preferred-Languages: es, en
+Canonical: https://marea.lanatech.tech/.well-known/security.txt
+Policy: https://github.com/Thitanr/marea/blob/main/SECURITY.md
