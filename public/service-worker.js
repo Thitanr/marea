@@ -19,6 +19,7 @@ const NETWORK_TIMEOUT_MS = 3500;
 const SHELL_EXTRA = [
     '/manifest.json', '/favicon.svg', '/icon-192.png', '/icon-512.png',
     '/icon-192-maskable.png', '/icon-512-maskable.png', '/apple-touch-icon.png',
+    '/privacy.html',
 ];
 
 const FACE_ASSETS = [
