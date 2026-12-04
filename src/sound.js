@@ -106,29 +106,44 @@ class OceanSynth {
 
     stop() {
         if (!this.isPlaying) return;
-        
+        // Clear the flag NOW: a quick stop/play must be able to start a fresh
+        // synth immediately instead of being swallowed while the old one fades.
+        this.isPlaying = false;
+
+        // Capture the live nodes and detach them from the instance, so the
+        // delayed cleanup below can never touch the nodes of a new playback.
+        const ctx = this.ctx;
+        const noiseNode = this.noiseNode;
+        const modulatorNode = this.modulatorNode;
+        const filterNode = this.filterNode;
+        const gainNode = this.gainNode;
+        const modulatorGain = this.modulatorGain;
+        this.noiseNode = null;
+        this.modulatorNode = null;
+        this.filterNode = null;
+        this.gainNode = null;
+        this.modulatorGain = null;
+
         const fadeOutTime = 1.5;
-        if (this.gainNode && this.ctx) {
+        if (gainNode && ctx) {
             // Fade out smoothly
-            this.gainNode.gain.cancelScheduledValues(this.ctx.currentTime);
-            this.gainNode.gain.setValueAtTime(this.gainNode.gain.value, this.ctx.currentTime);
-            this.gainNode.gain.linearRampToValueAtTime(0, this.ctx.currentTime + fadeOutTime);
+            gainNode.gain.cancelScheduledValues(ctx.currentTime);
+            gainNode.gain.setValueAtTime(gainNode.gain.value, ctx.currentTime);
+            gainNode.gain.linearRampToValueAtTime(0, ctx.currentTime + fadeOutTime);
         }
 
         setTimeout(() => {
-            if (this.noiseNode) {
-                try { this.noiseNode.stop(); } catch(e) {}
-                this.noiseNode.disconnect();
+            if (noiseNode) {
+                try { noiseNode.stop(); } catch(e) {}
+                noiseNode.disconnect();
             }
-            if (this.modulatorNode) {
-                try { this.modulatorNode.stop(); } catch(e) {}
-                this.modulatorNode.disconnect();
+            if (modulatorNode) {
+                try { modulatorNode.stop(); } catch(e) {}
+                modulatorNode.disconnect();
             }
-            if (this.filterNode) this.filterNode.disconnect();
-            if (this.gainNode) this.gainNode.disconnect();
-            if (this.modulatorGain) this.modulatorGain.disconnect();
-            
-            this.isPlaying = false;
+            if (filterNode) filterNode.disconnect();
+            if (gainNode) gainNode.disconnect();
+            if (modulatorGain) modulatorGain.disconnect();
         }, fadeOutTime * 1000);
     }
 
@@ -197,19 +212,28 @@ class BrownNoise {
 
     stop() {
         if (!this.isPlaying) return;
+        // Same contract as OceanSynth: flag cleared now, nodes captured
+        // locally so the delayed cleanup never hits a new playback.
+        this.isPlaying = false;
+
+        const ctx = this.ctx;
+        const source = this.source;
+        const gainNode = this.gainNode;
+        this.source = null;
+        this.gainNode = null;
+
         const fade = 1.0;
-        if (this.gainNode && this.ctx) {
-            this.gainNode.gain.cancelScheduledValues(this.ctx.currentTime);
-            this.gainNode.gain.setValueAtTime(this.gainNode.gain.value, this.ctx.currentTime);
-            this.gainNode.gain.linearRampToValueAtTime(0, this.ctx.currentTime + fade);
+        if (gainNode && ctx) {
+            gainNode.gain.cancelScheduledValues(ctx.currentTime);
+            gainNode.gain.setValueAtTime(gainNode.gain.value, ctx.currentTime);
+            gainNode.gain.linearRampToValueAtTime(0, ctx.currentTime + fade);
         }
         setTimeout(() => {
-            if (this.source) {
-                try { this.source.stop(); } catch (e) {}
-                this.source.disconnect();
+            if (source) {
+                try { source.stop(); } catch (e) {}
+                source.disconnect();
             }
-            if (this.gainNode) this.gainNode.disconnect();
-            this.isPlaying = false;
+            if (gainNode) gainNode.disconnect();
         }, fade * 1000);
     }
 
