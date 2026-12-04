@@ -539,6 +539,7 @@
                                 <span class="toggle-label" data-i18n="safety.location_label">Incluir mi ubicación (GPS)</span>
                             </label>
                             <a id="btn-reach-contact" class="btn-primary reach-btn" data-i18n="safety.reach_btn" href="#" aria-disabled="true" target="_blank" rel="noopener noreferrer">Avisar ahora</a>
+                            <a id="btn-reach-sms" class="btn-secondary reach-btn" data-i18n="safety.reach_sms_btn" href="#" aria-disabled="true" rel="noopener noreferrer" hidden>Avisar por SMS</a>
                             <p class="reach-note" data-i18n="safety.reach_note">No se envía nada hasta que tú lo confirmes en tu propia app de mensajes.</p>
                         </div>
 
@@ -999,6 +1000,48 @@
                             </div>
                             <button id="restart-onboarding-btn" class="btn-secondary" data-i18n="settings.restart_onboarding">Reiniciar guía</button>
                         </div>
+                        <!-- Exportar registro (user-initiated, 100% local hasta que la persona decida compartirlo) -->
+                        <div class="settings-item">
+                            <div class="setting-desc">
+                                <strong data-i18n="settings.export_btn">Exportar mi registro</strong>
+                                <span data-i18n="settings.export_desc">Crea un informe con tu diario, tu energía y tus sesiones de calma para enseñarlo en una consulta.</span>
+                            </div>
+                            <button id="btn-export-data" class="btn-secondary" data-i18n="settings.export_btn">Exportar mi registro</button>
+                        </div>
+
+                        <!-- Preparar para otra persona: la guia de bienvenida es la puerta de entrada -->
+                        <div class="settings-item">
+                            <div class="setting-desc">
+                                <strong data-i18n="settings.carer_handoff_btn">Preparar para otra persona</strong>
+                                <span data-i18n="settings.carer_handoff_desc">Configura Marea junto a quien la va a usar y entrégale el móvil listo: idioma, perfil y guía de bienvenida.</span>
+                            </div>
+                            <button id="btn-carer-handoff" class="btn-secondary" data-i18n="settings.carer_handoff_btn">Preparar para otra persona</button>
+                        </div>
+
+                        <!-- Candado de cuidador: PIN (hash SHA-256, solo local) antes de borrar datos -->
+                        <div class="settings-item">
+                            <div class="setting-desc">
+                                <strong data-i18n="settings.carer_lock_title">Candado de cuidador</strong>
+                                <span data-i18n="settings.carer_lock_desc">Pide un PIN antes de borrar todos los datos. Protege el registro de toques accidentales.</span>
+                            </div>
+                            <button id="btn-carer-lock" class="btn-secondary">Activar</button>
+                        </div>
+
+                        <!-- Aviso diario del check-in de energia: banner in-app, sin servidor, sin permisos -->
+                        <div class="settings-item">
+                            <div class="setting-desc">
+                                <strong data-i18n="settings.nudge_title">Aviso del check-in</strong>
+                                <span data-i18n="settings.nudge_desc">Si aún no has anotado tu energía, Marea te lo recuerda con suavidad a esta hora.</span>
+                            </div>
+                            <select id="setting-nudge-hour" class="settings-select" data-i18n-aria="settings.nudge_title">
+                                <option value="" data-i18n="settings.nudge_off">Apagado</option>
+                                <option value="9">09:00</option>
+                                <option value="12">12:00</option>
+                                <option value="17">17:00</option>
+                                <option value="20">20:00</option>
+                            </select>
+                        </div>
+
                         <div class="settings-item warning-zone">
                             <div class="setting-desc">
                                 <strong data-i18n="settings.reset_title">Limpieza de Datos</strong>
@@ -1060,6 +1103,13 @@
                             <button class="energy-seg" data-level="5" role="radio" aria-checked="false" aria-label="5/5"></button>
                         </div>
                         <p id="energy-msg" class="energy-msg" aria-live="polite"></p>
+                        <div id="energy-nudge" class="energy-nudge hidden" role="status">
+                            <p data-i18n="sintonia.nudge_text">¿Un momento para anotar cómo está tu energía hoy?</p>
+                            <div class="energy-nudge-actions">
+                                <button id="energy-nudge-go" class="btn-primary" data-i18n="sintonia.nudge_go">Anotar ahora</button>
+                                <button id="energy-nudge-later" class="btn-secondary" data-i18n="common.later">Ahora no</button>
+                            </div>
+                        </div>
                     </div>
 
                     <!-- Estado actual -->

@@ -67,6 +67,7 @@ function boot() {
         selectContactMessage: document.getElementById("select-contact-message"),
         inputContactMessage: document.getElementById("input-contact-message"),
         btnReachContact: document.getElementById("btn-reach-contact"),
+        btnReachSms: document.getElementById("btn-reach-sms"),
         chkContactLocation: document.getElementById("chk-contact-location"),
         contactPrivacyNotice: document.getElementById("contact-privacy-notice"),
         btnDismissPrivacyNotice: document.getElementById("btn-dismiss-privacy-notice"),
@@ -86,6 +87,13 @@ function boot() {
         selectTheme: document.getElementById("setting-theme"),
         toggleSensoryMode: document.getElementById("setting-sensory-mode"),
         btnResetData: document.getElementById("btn-reset-data"),
+        btnExportData: document.getElementById("btn-export-data"),
+        btnCarerHandoff: document.getElementById("btn-carer-handoff"),
+        btnCarerLock: document.getElementById("btn-carer-lock"),
+        settingNudgeHour: document.getElementById("setting-nudge-hour"),
+        energyNudge: document.getElementById("energy-nudge"),
+        energyNudgeGo: document.getElementById("energy-nudge-go"),
+        energyNudgeLater: document.getElementById("energy-nudge-later"),
 
         // Onboarding
         onboardingOverlay: document.getElementById("onboarding-overlay"),
@@ -119,6 +127,7 @@ function boot() {
         if (inputPanels) inputPanels.refresh();
         syncHelplines();
         refreshVoiceSettings();
+        syncCarerLockBtn(); // label depends on lock state, not just language
     }
 
     // Show the crisis lines that matter for the language in use (112/911 always)
@@ -491,6 +500,16 @@ function boot() {
         elements.btnReachContact.setAttribute("aria-disabled", ready ? "false" : "true");
         elements.btnReachContact.classList.toggle("is-disabled", !ready);
         elements.btnReachContact.href = ready && phoneOk ? buildWhatsAppUrl(phone, message) : "#";
+
+        // SMS alternative: not everyone has WhatsApp (many elderly contacts
+        // don't). The `?body=` form works on current Android and iOS; the
+        // message is pre-filled but nothing is sent until the person hits send.
+        if (elements.btnReachSms) {
+            const smsReady = message.length > 0 && phoneOk;
+            elements.btnReachSms.hidden = !smsReady;
+            elements.btnReachSms.setAttribute("aria-disabled", smsReady ? "false" : "true");
+            elements.btnReachSms.href = smsReady ? `sms:${phone}?body=${encodeURIComponent(message)}` : "#";
+        }
     }
 
     // GPS location is opt-in only (the checkbox), never read unless the user
@@ -533,6 +552,15 @@ function boot() {
         elements.inputAnchorPhone.addEventListener("input", updateReachButton);
         elements.inputContactMessage.addEventListener("input", updateReachButton);
         elements.chkContactLocation.addEventListener("change", updateReachButton);
+
+        elements.btnReachSms?.addEventListener("click", (e) => {
+            if (elements.btnReachSms.getAttribute("aria-disabled") === "true") {
+                e.preventDefault();
+                showToast(resolveContactMessage().length === 0 ? t("safety.message_placeholder") : t("safety.reach_missing_phone"));
+            }
+            // Otherwise the sms: href does its job: opens the person's own
+            // messaging app with the text pre-filled, never sends by itself.
+        });
 
         elements.btnReachContact.addEventListener("click", (e) => {
             if (elements.btnReachContact.getAttribute("aria-disabled") === "true") {
@@ -748,14 +776,35 @@ function boot() {
             kbMode.addEventListener("change", (e) => localStorage.setItem("marea_kb_mode", e.target.value));
         }
 
-        // Wipe Data
-        elements.btnResetData.addEventListener("click", () => {
+        // Wipe Data — behind the optional carer lock (PIN) when enabled
+        elements.btnResetData.addEventListener("click", async () => {
+            if (!(await askCarerPin())) return;
             if (confirm(t("settings.reset_confirm"))) {
                 localStorage.clear();
                 showToast(t("settings.reset_toast"));
                 window.location.reload();
             }
         });
+
+        // Export: the person's own log, to show a professional
+        elements.btnExportData?.addEventListener("click", exportDataReport);
+
+        // Carer lock: set/remove the destructive-action PIN
+        elements.btnCarerLock?.addEventListener("click", carerLockToggle);
+
+        // Handoff: run the welcome guide with the new person, side by side
+        elements.btnCarerHandoff?.addEventListener("click", () => {
+            localStorage.setItem("marea_carer_setup", "1");
+            restartOnboarding();
+            showToast(t("settings.carer_handoff_toast"));
+        });
+
+        // Daily check-in nudge hour (in-app banner: no push server, no permissions)
+        if (elements.settingNudgeHour) {
+            const savedHour = localStorage.getItem("marea_nudge_hour") ?? "";
+            elements.settingNudgeHour.value = [...elements.settingNudgeHour.options].some(o => o.value === savedHour) ? savedHour : "";
+            elements.settingNudgeHour.addEventListener("change", (e) => localStorage.setItem("marea_nudge_hour", e.target.value));
+        }
 
         // Condition / profile selector in settings
         const selectCondition = document.getElementById('setting-condition');
@@ -934,6 +983,8 @@ function boot() {
                 rumination: elements.sliderRumination.value
             };
             dailyLogs.push(entry);
+            // Cap the log so years of daily use can never fill localStorage
+            if (dailyLogs.length > 500) dailyLogs = dailyLogs.slice(-500);
             localStorage.setItem("marea_journal_logs", JSON.stringify(dailyLogs));
             showToast(t("journal.saved_toast"));
         });
@@ -1151,11 +1202,41 @@ function boot() {
                     catch (_) { logs = []; }
                     logs = logs.filter(l => l.date !== todayStr());
                     logs.push({ date: todayStr(), level });
+                    if (logs.length > 500) logs = logs.slice(-500);
                     try { localStorage.setItem(ENERGY_LOG_KEY, JSON.stringify(logs)); } catch (_) {}
                     renderEnergy(level);
                 });
             });
         }
+
+        // Gentle daily nudge: once per day at the chosen hour, only if today's
+        // energy is not logged yet. In-app banner + toast, never a push
+        // notification: web push would need a server (and on iOS it only
+        // works for installed PWAs), and nothing may leave the device.
+        const NUDGE_HOUR_KEY = 'marea_nudge_hour';
+        const NUDGE_DAY_KEY = 'marea_energy_nudge_day';
+
+        function nudgeCheck() {
+            if (!elements.energyNudge) return;
+            const hour = Number(localStorage.getItem(NUDGE_HOUR_KEY));
+            if (!Number.isFinite(hour) || hour <= 0) { elements.energyNudge.classList.add('hidden'); return; }
+            if (new Date().getHours() < hour) return;
+            let saved = { date: '', level: 0 };
+            try { saved = JSON.parse(localStorage.getItem(ENERGY_KEY) || '{}'); } catch (_) {}
+            if (saved.date === todayStr()) { elements.energyNudge.classList.add('hidden'); return; }
+            if (localStorage.getItem(NUDGE_DAY_KEY) === todayStr()) return; // already offered today
+            localStorage.setItem(NUDGE_DAY_KEY, todayStr());
+            elements.energyNudge.classList.remove('hidden');
+            showToast(t('sintonia.nudge_text'));
+        }
+
+        elements.energyNudgeGo?.addEventListener('click', () => {
+            elements.energyNudge?.classList.add('hidden');
+            battery?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+        elements.energyNudgeLater?.addEventListener('click', () => elements.energyNudge?.classList.add('hidden'));
+        nudgeCheck();
+        setInterval(nudgeCheck, 60000);
     }
 
     // 13d. PWA Install prompt
@@ -1305,6 +1386,7 @@ function boot() {
                 applyConditionPreset(selectedCondition);
 
                 localStorage.setItem(ONBOARDING_KEY, '1');
+                localStorage.removeItem('marea_carer_setup'); // handoff complete
                 elements.onboardingOverlay.classList.add('fade-out');
                 setTimeout(() => {
                     elements.onboardingOverlay.classList.add('hidden');
@@ -1932,6 +2014,139 @@ function boot() {
         }
     }
 
+    // 13f. Carer lock — optional PIN guarding destructive actions.
+    // The PIN itself is never stored: only its SHA-256 (WebCrypto, offline,
+    // salted with a fixed app prefix since there is nothing to rainbow-table
+    // against on a single device). Fail-closed: if hashing is unavailable,
+    // the protected action does not run.
+    function sha256Hex(text) {
+        if (!(crypto && crypto.subtle)) return Promise.reject(new Error('no-webcrypto'));
+        const buf = crypto.subtle.digest('SHA-256', new TextEncoder().encode('marea-carer:' + text));
+        return buf.then(h => [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join(''));
+    }
+
+    function openPinModal() {
+        return new Promise((resolve) => {
+            const ov = document.createElement('div');
+            ov.className = 'stt-overlay';
+            ov.innerHTML = `
+                <div class="stt-notice" role="dialog" aria-modal="true">
+                    <p class="stt-notice-text">${t('settings.carer_lock_title')}</p>
+                    <input id="carer-pin-input" class="safe-input" type="tel" inputmode="numeric"
+                        autocomplete="off" maxlength="8" placeholder="${t('settings.pin_placeholder')}">
+                    <div class="stt-notice-actions">
+                        <button class="btn-secondary" id="carer-pin-cancel">${t('common.cancel')}</button>
+                        <button class="btn-primary" id="carer-pin-ok">${t('common.done')}</button>
+                    </div>
+                </div>`;
+            document.body.appendChild(ov);
+            const input = ov.querySelector('#carer-pin-input');
+            input?.focus();
+            const finish = (value) => { ov.remove(); resolve(value); };
+            ov.querySelector('#carer-pin-cancel')?.addEventListener('click', () => finish(null));
+            ov.querySelector('#carer-pin-ok')?.addEventListener('click', () => finish(input ? input.value : ''));
+            input?.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') finish(input.value);
+                if (e.key === 'Escape') finish(null);
+            });
+        });
+    }
+
+    // Resolves true when the action may proceed: no lock set, or correct PIN.
+    async function askCarerPin() {
+        const stored = localStorage.getItem('marea_carer_pin');
+        if (!stored) return true;
+        for (;;) {
+            const pin = await openPinModal();
+            if (pin === null) return false;
+            try {
+                if (await sha256Hex(pin) === stored) return true;
+            } catch (_) {
+                return false; // fail-closed: cannot verify, cannot proceed
+            }
+            showToast(t('settings.pin_wrong'));
+        }
+    }
+
+    function syncCarerLockBtn() {
+        if (!elements.btnCarerLock) return;
+        elements.btnCarerLock.textContent = t(localStorage.getItem('marea_carer_pin') ? 'settings.carer_lock_remove' : 'settings.carer_lock_set');
+    }
+
+    async function carerLockToggle() {
+        if (localStorage.getItem('marea_carer_pin')) {
+            if (!(await askCarerPin())) return;
+            localStorage.removeItem('marea_carer_pin');
+            syncCarerLockBtn();
+            return;
+        }
+        const pin = await openPinModal();
+        if (pin === null) return;
+        if (!/^\d{4,8}$/.test(pin)) { showToast(t('settings.pin_needed')); return; }
+        try {
+            localStorage.setItem('marea_carer_pin', await sha256Hex(pin));
+        } catch (_) {
+            showToast(t('settings.pin_needed'));
+            return;
+        }
+        syncCarerLockBtn();
+        showToast(t('settings.pin_set_ok'));
+    }
+
+    // 13g-bis. Export — one human-readable report with everything the person
+    // logged about themselves, to hand to a professional. Built on-device,
+    // shared only through the person's own action (share sheet or download).
+    function exportDataReport() {
+        const safeArr = (k) => {
+            try { const v = JSON.parse(localStorage.getItem(k) || '[]'); return Array.isArray(v) ? v : []; }
+            catch (_) { return []; }
+        };
+        const journal = safeArr('marea_journal_logs');
+        const energy = safeArr('marea_energy_logs');
+        const neuro = safeArr('marea_neuro_logs');
+        if (!journal.length && !energy.length && !neuro.length) {
+            showToast(t('settings.export_empty'));
+            return;
+        }
+
+        const energyWord = (n) => n <= 2 ? t('sintonia.energy_low') : n === 3 ? t('sintonia.energy_mid') : t('sintonia.energy_high');
+        const lines = [];
+        lines.push('Marea — ' + t('settings.export_title'));
+        lines.push(localDateStr());
+        lines.push('');
+        if (journal.length) {
+            lines.push('== ' + t('settings.export_journal') + ' ==');
+            for (const e of journal) {
+                lines.push(`${e.date}: ${t('journal.light')} ${e.light} · ${t('journal.sound')} ${e.sound} · ${t('journal.pressure')} ${e.pressure} · ${t('journal.pain')} ${e.pain} · ${t('journal.rumination')} ${e.rumination}`);
+            }
+            lines.push('');
+        }
+        if (energy.length) {
+            lines.push('== ' + t('settings.export_energy') + ' ==');
+            for (const e of energy) lines.push(`${e.date}: ${e.level}/5 — ${energyWord(e.level)}`);
+            lines.push('');
+        }
+        if (neuro.length) {
+            lines.push('== ' + t('settings.export_neuro') + ' ==');
+            for (const e of neuro) lines.push(`${String(e.date || '').slice(0, 10)}: ${e.seconds}s — ${t('neuro.calm')} ${e.avgCalm}%`);
+        }
+
+        const text = lines.join('\n');
+        const done = () => showToast(t('settings.export_done'));
+        if (navigator.share) {
+            navigator.share({ title: 'Marea', text }).then(done).catch(() => { /* the person cancelled the share: respect that */ });
+        } else {
+            const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `marea-registro-${localDateStr()}.txt`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 5000);
+            done();
+        }
+    }
+
     // 14. Initialize App Lifecycle
     translateApp();
     setupEventListeners();
@@ -1950,6 +2165,13 @@ function boot() {
     initNeuro();
     initFaceControl();
     initFaceHeaderButton();
+
+    // Deep link: home-screen shortcuts and shared links land directly on a
+    // tab. /?tab=ancla opens the crisis anchor even with no connection (the
+    // service worker serves the cached shell for navigations with a query).
+    const wantTab = new URLSearchParams(window.location.search).get("tab");
+    const KNOWN_TABS = ["voz", "refugio", "ancla", "sintonia", "diario", "seguridad", "settings"];
+    if (wantTab && KNOWN_TABS.includes(wantTab)) switchTab(wantTab);
 
     // 15. Service Worker Registration for Offline capability
     if ('serviceWorker' in navigator) {
